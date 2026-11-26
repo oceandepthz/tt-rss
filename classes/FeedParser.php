@@ -29,13 +29,14 @@ class FeedParser {
 		libxml_clear_errors();
 
 		$this->type = $this::FEED_UNKNOWN;
-		$this->doc = new DOMDocument();
+		$doc = new DOMDocument();
 
 		if (empty($data)) {
+			$this->doc = $doc;
 			$this->error = 'Empty feed data provided';
 			return;
 		}
-		$this->doc->loadXML($data);
+		$doc->loadXML($data);
 
 		mb_substitute_character("none");
 
@@ -51,6 +52,43 @@ class FeedParser {
 			}
 		}
 
+		// ローカルパッチ (af_feedmod#684, af_feedmod#913):
+		// 通常の loadXML() が致命的エラーになった場合のみ、以下の順で修復して再試行する。
+		// 1. (#684) マルチバイト UTF-8 の途中切断による不正バイト列を除去
+		// 2. (#913) CDATA・コメント外の未エスケープ '&' を '&amp;' に補完
+		// 3. 上記 1 と 2 の両方が必要なケース（不正 UTF-8 + 未エスケープ '&'）
+		if (isset($this->error)) {
+			$candidates = [];
+
+			$utf8_fixed = mb_convert_encoding($data, "UTF-8", "UTF-8");
+			if ($utf8_fixed !== $data && $utf8_fixed !== '') {
+				$candidates[] = $utf8_fixed;
+			}
+
+			$amp_fixed = self::escape_bare_ampersands($data);
+			if ($amp_fixed !== $data && $amp_fixed !== '') {
+				$candidates[] = $amp_fixed;
+			}
+
+			if ($utf8_fixed !== $data && $utf8_fixed !== '') {
+				$both_fixed = self::escape_bare_ampersands($utf8_fixed);
+				if ($both_fixed !== $utf8_fixed && $both_fixed !== $amp_fixed && $both_fixed !== '') {
+					$candidates[] = $both_fixed;
+				}
+			}
+
+			foreach ($candidates as $candidate) {
+				$retry_doc = self::try_load_xml($candidate);
+				if ($retry_doc !== null) {
+					$doc = $retry_doc;
+					$this->error = null;
+					$this->libxml_errors = [];
+					break;
+				}
+			}
+		}
+
+		$this->doc = $doc;
 		libxml_clear_errors();
 
 		if ($this->error)
@@ -243,5 +281,45 @@ class FeedParser {
 		}
 
 		return $rv;
+	}
+
+	/**
+	 * ローカルパッチ (af_feedmod#913):
+	 * CDATA セクション・XML コメント以外の領域にある、XML 実体参照・数値文字参照ではない
+	 * 未エスケープの '&' を '&amp;' に補完する。
+	 */
+	private static function escape_bare_ampersands(string $xml): string {
+		$fixed = preg_replace_callback(
+			'/<!\[CDATA\[.*?\]\]>|<!--.*?-->|&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)/s',
+			static fn(array $m): string => $m[0] === '&' ? '&amp;' : $m[0],
+			$xml
+		);
+
+		return is_string($fixed) ? $fixed : $xml;
+	}
+
+	/**
+	 * ローカルパッチ (af_feedmod#684, af_feedmod#913):
+	 * 修復候補 XML を厳密モード（LIBXML_RECOVER なし）で読み込み、
+	 * 致命的エラーが無ければ DOMDocument を返す。
+	 */
+	private static function try_load_xml(string $xml): ?DOMDocument {
+		if ($xml === '') {
+			return null;
+		}
+
+		libxml_clear_errors();
+		$retry_doc = new DOMDocument();
+		if (!$retry_doc->loadXML($xml)) {
+			return null;
+		}
+
+		foreach (libxml_get_errors() as $retry_error) {
+			if ($retry_error->level == LIBXML_ERR_FATAL) {
+				return null;
+			}
+		}
+
+		return $retry_doc;
 	}
 }
