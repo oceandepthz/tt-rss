@@ -2444,6 +2444,8 @@ class Feeds extends Handler_Protected {
 		$x = [
 			-1 => __('Disable updates'),
 			0 => __('Default interval'),
+			// ローカルパッチ (Issue #612): 5分間隔を追加
+			5 => __('5 minutes'),
 			15 => __('15 minutes'),
 			30 => __('30 minutes'),
 			60 => __('Hourly'),
