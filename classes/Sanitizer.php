@@ -27,7 +27,8 @@ class Sanitizer {
 					$attr_lower = strtolower($attr->nodeName);
 
 					if (str_starts_with($attr_lower, 'on')
-							|| str_starts_with($attr_lower, 'data-')
+							// ローカルパッチ (Issue #612): data-* 属性を保持するため除去対象から除外
+							/* || str_starts_with($attr_lower, 'data-') */
 							|| ($attr_lower == 'href' && str_starts_with(strtolower(mb_ereg_replace('^\s+', '', $attr->value)), 'javascript:'))
 							|| in_array($attr_lower, $disallowed_attributes)) {
 						$attrs_to_remove[] = $attr;
