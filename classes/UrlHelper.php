@@ -596,6 +596,22 @@ class UrlHelper {
 			return false;
 		}
 
+		// ローカルパッチ (#721): 再取得してもデコードできない実圧縮（zstd）は壊れた本文を通さず失敗扱いにする
+		$unsupported_encoding = null;
+		foreach ($response->getHeader('Content-Encoding') as $enc_header) {
+			foreach (explode(',', $enc_header) as $enc_token) {
+				$enc_token = strtolower(trim($enc_token));
+				if ($enc_token === 'zstd' || $enc_token === 'zstandard') {
+					$unsupported_encoding = $enc_token;
+				}
+			}
+		}
+		if ($unsupported_encoding !== null && substr($body, 0, 4) === "\x28\xB5\x2F\xFD") {
+			self::$fetch_last_error = "Unsupported content encoding received: $unsupported_encoding";
+			self::$fetch_last_error_content = $body;
+			return false;
+		}
+
 		return $body;
 	}
 
