@@ -295,15 +295,19 @@ class UrlHelper {
 		} elseif (($canon_ipv4 = self::canonicalize_ipv4_literal($host)) !== null) {
 			$ips[] = $canon_ipv4;
 		} elseif ($validate_resolved_ip) {
-			$records = dns_get_record($host, DNS_A | DNS_AAAA);
+			// ローカルパッチ: 外部 DNS の一時エラー (SERVFAIL/タイムアウト) で E_WARNING が
+			// イベントログを汚染するのを防ぎ、A/AAAA 片側の失敗で他方の結果まで失わないよう個別取得する
+			foreach ([DNS_A, DNS_AAAA] as $record_type) {
+				$records = @dns_get_record($host, $record_type);
 
-			if (is_array($records)) {
-				foreach ($records as $r) {
-					if (isset($r['ip']))
-						$ips[] = $r['ip'];
+				if (is_array($records)) {
+					foreach ($records as $r) {
+						if (isset($r['ip']))
+							$ips[] = $r['ip'];
 
-					if (isset($r['ipv6']))
-						$ips[] = $r['ipv6'];
+						if (isset($r['ipv6']))
+							$ips[] = $r['ipv6'];
+					}
 				}
 			}
 
