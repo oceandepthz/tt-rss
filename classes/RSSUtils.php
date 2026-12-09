@@ -796,6 +796,39 @@ class RSSUtils {
 					$existing_tags = Article::_get_tags($base_entry_id, $feed_obj->owner_uid);
 					$entry_tags = array_unique([...$entry_tags, ...$existing_tags]);
 				} else {
+					// ローカルパッチ: GUID が異なっていても、同一ユーザーの別フィードに
+					// 同一正規化 URL の記事が既に存在する場合は重複登録せずスキップする。
+					$dup_entry = UrlDedupeHelper::find_existing_entry(
+						$pdo,
+						(int)$feed_obj->owner_uid,
+						(int)$feed,
+						$entry_link
+					);
+
+					if ($dup_entry !== null) {
+						Debug::log(
+							"duplicate normalized link found in another feed [existing RID: {$dup_entry['id']}, existing feed: {$dup_entry['feed_id']}, link: $entry_link], updating date_updated and skipping.",
+							Debug::LOG_VERBOSE
+						);
+
+						UrlDedupeHelper::touch_existing_entry($pdo, $dup_entry['id']);
+						UrlDedupeHelper::log_skipped_duplicate([
+							'owner_uid' => (int)$feed_obj->owner_uid,
+							'feed_id' => (int)$feed,
+							'feed_title' => (string)$feed_obj->title,
+							'entry_title' => $entry_title,
+							'entry_link' => $entry_link,
+							'entry_guid' => strip_tags($item->get_id()),
+							'normalized_url' => $dup_entry['normalized_url'],
+							'existing_entry_id' => $dup_entry['id'],
+							'existing_feed_id' => $dup_entry['feed_id'],
+							'existing_feed_title' => $dup_entry['feed_title'],
+							'existing_title' => $dup_entry['title'],
+							'existing_link' => $dup_entry['link'],
+						]);
+						continue;
+					}
+
 					$base_entry_id = false;
 					$entry_stored_hash = "";
 					$article_labels = [];
